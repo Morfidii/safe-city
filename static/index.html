@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Safe City: Crime Life Identificator</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Map Canvas & Top Controls -->
+    <div class="map-container">
+        <div id="map"></div>
+    </div>
+
+    <div id="mapPickBanner" class="position-fixed top-0 start-50 translate-middle-x mt-3 px-3 py-2 bg-dark text-white rounded-pill shadow" style="display: none; z-index: 1200; font-size: 13px;">
+        <i class="bi bi-crosshair me-1 text-warning"></i>
+        <span id="mapPickBannerText">Tap anywhere on the map to set incident location</span>
+        <button type="button" class="btn btn-sm btn-warning ms-2 py-0 px-2 fw-bold" onclick="cancelMapPick()">Cancel</button>
+    </div>
+
+    <div id="geoAlertBanner" class="geo-alert-banner shadow" style="display: none;">
+        <div class="d-flex align-items-start gap-2">
+            <i class="bi bi-exclamation-octagon-fill text-danger fs-5 flex-shrink-0"></i>
+            <div class="flex-grow-1 small">
+                <div class="fw-bold text-dark" data-i18n="geo_alert_title">Risk Zone Nearby</div>
+                <div id="geoAlertBannerText" class="text-muted"></div>
+            </div>
+            <button type="button" class="btn-close btn-sm" onclick="dismissGeoAlert()"></button>
+        </div>
+    </div>
+
+    <div class="profile-btn overflow-hidden" onclick="openSettingsView()">
+        <img id="topProfileAvatarImg" src="" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+        <i id="topProfileAvatarIcon" class="bi bi-person-fill fs-4 text-dark"></i>
+    </div>
+
+    <div class="map-top-right-stack">
+        <button type="button" id="hotspotsToggleBtn" class="hotspots-toggle-btn shadow" title="Toggle Hotspots Layer" onclick="toggleHotspotsLayer()">
+            <i class="bi bi-fire"></i>
+            <span data-i18n="hotspots_btn">Hotspots</span>
+        </button>
+
+        <button type="button" id="mapFiltersToggleBtn" class="map-filter-btn shadow" title="Filter Map Incidents" onclick="toggleMapFiltersPanel()">
+            <i class="bi bi-funnel-fill"></i>
+            <span data-i18n="filters_btn">Filters</span>
+        </button>
+    </div>
+
+    <div id="mapFiltersPanel" class="map-filters-panel shadow" style="display: none;">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small fw-bold text-almaty-blue">INCIDENT FILTERS</span>
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small" onclick="resetMapFilters()">Reset</button>
+        </div>
+        <div class="mb-2">
+            <label for="mapServiceFilterSelect" class="small fw-bold text-muted d-block mb-1">Service / Unit</label>
+            <select id="mapServiceFilterSelect" class="form-select form-select-sm" onchange="onMapFiltersChange()">
+                <option value="" selected>All services</option>
+                <option value="102">102 Police</option>
+                <option value="101">101 Fire</option>
+                <option value="103">103 Medical</option>
+                <option value="104">104 Gas</option>
+                <option value="112">112 Rescue</option>
+            </select>
+        </div>
+        <div class="mb-2">
+            <label for="mapPeriodFilterSelect" class="small fw-bold text-muted d-block mb-1">Time Period</label>
+            <select id="mapPeriodFilterSelect" class="form-select form-select-sm" onchange="onMapFiltersChange()">
+                <option value="0">All time</option>
+                <option value="1">Last 24 hours</option>
+                <option value="7" selected>Last 7 days</option>
+                <option value="30">Last 30 days</option>
+            </select>
+        </div>
+        <div class="form-check form-switch m-0">
+            <input class="form-check-input" type="checkbox" id="mapClusterSwitch" checked onchange="renderMapMarkers()">
+            <label class="form-check-label small fw-bold text-muted" for="mapClusterSwitch">Cluster markers</label>
+        </div>
+    </div>
+
+    <div id="hotspotsControlsPanel" class="hotspots-controls-panel shadow" style="display: none;">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <label for="hotspotRadiusSelect" class="small fw-bold text-muted m-0">Radius (d)</label>
+            <select id="hotspotRadiusSelect" class="form-select form-select-sm w-auto" onchange="onHotspotParamsChange()">
+                <option value="150">150 m</option>
+                <option value="350" selected>350 m</option>
+                <option value="700">700 m</option>
+            </select>
+        </div>
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <label for="hotspotTopNSelect" class="small fw-bold text-muted m-0">Top zones (N)</label>
+            <select id="hotspotTopNSelect" class="form-select form-select-sm w-auto" onchange="onHotspotParamsChange()">
+                <option value="3">Top 3</option>
+                <option value="6" selected>Top 6</option>
+                <option value="10">Top 10</option>
+            </select>
+        </div>
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <label for="hotspotDaysSelect" class="small fw-bold text-muted m-0">Period</label>
+            <select id="hotspotDaysSelect" class="form-select form-select-sm w-auto" onchange="onHotspotParamsChange()">
+                <option value="7">7 days</option>
+                <option value="30" selected>30 days</option>
+                <option value="90">90 days</option>
+                <option value="0">All time</option>
+            </select>
+        </div>
+        <div class="d-flex align-items-center justify-content-between gap-2">
+            <label for="hotspotServiceSelect" class="small fw-bold text-muted m-0">Type / Unit</label>
+            <select id="hotspotServiceSelect" class="form-select form-select-sm w-auto" onchange="onHotspotParamsChange()">
+                <option value="" selected>All</option>
+                <option value="102">102 Police</option>
+                <option value="101">101 Fire</option>
+                <option value="103">103 Medical</option>
+                <option value="104">104 Gas</option>
+                <option value="112">112 Rescue</option>
+            </select>
+        </div>
+        <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
+            <label for="hotspotTypeInput" class="small fw-bold text-muted m-0">Keyword</label>
+            <input type="text" id="hotspotTypeInput" class="form-control form-control-sm" style="width: 110px;" placeholder="e.g. theft" oninput="onHotspotParamsChange()">
+        </div>
+    </div>
+
+    <!-- Authentication & Profile Views -->
+    <div id="loginView" class="auth-fullscreen-view">
+        <div class="text-center py-4 text-white my-auto">
+            <div class="almaty-emblem mx-auto mb-2 shadow-sm">
+                <i class="bi bi-shield-fill text-almaty-gold fs-1"></i>
+                <i class="bi bi-sun-fill text-warning fs-4 emblem-sun"></i>
+            </div>
+            <h4 class="fw-bold tracking-wide m-0">SAFE CITY</h4>
+            <small class="text-white-50">Crime identificator</small>
+        </div>
+        <div class="auth-card p-4 shadow-lg">
+            <h4 class="text-center fw-bold text-almaty-blue mb-3">LOG IN</h4>
+            <div id="loginErrorAlert" class="alert alert-danger py-2 small" style="display: none;"></div>
+            <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">LOGIN OR EMAIL</label>
+                <input type="text" id="loginInput" class="form-control bg-light py-2" placeholder="Enter login or email">
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">PASSWORD</label>
+                <input type="password" id="loginPasswordInput" class="form-control bg-light py-2" placeholder="Enter password" onkeydown="if(event.key==='Enter') completeLogin()">
+            </div>
+            <button type="button" id="loginSubmitBtn" class="btn btn-almaty-primary w-100 py-3 fw-bold mb-2" onclick="completeLogin()">LOG IN</button>
+            <div class="text-center">
+                <a href="#" class="text-decoration-none small fw-bold text-almaty-blue" onclick="switchAuthView('register')">Don't have an account? REGISTRATE</a>
+            </div>
+        </div>
+    </div>
+
+    <div id="registerView" class="auth-fullscreen-view" style="display: none;">
+        <div class="text-center py-3 text-white my-auto">
+            <div class="almaty-emblem mx-auto mb-2 shadow-sm">
+                <i class="bi bi-shield-fill text-almaty-gold fs-1"></i>
+                <i class="bi bi-sun-fill text-warning fs-4 emblem-sun"></i>
+            </div>
+            <h4 class="fw-bold m-0">ALMATY MAP</h4>
+            <small class="text-white-50">CITIZEN SAFETY NETWORK</small>
+        </div>
+        <div class="auth-card p-4 shadow-lg">
+            <h4 class="text-center fw-bold text-almaty-blue mb-3">REGISTRATION</h4>
+            <div id="registerErrorAlert" class="alert alert-danger py-2 small" style="display: none;"></div>
+            <div class="mb-2">
+                <label class="form-label fw-bold small text-muted">FULL NAME</label>
+                <input type="text" id="regFullNameInput" class="form-control bg-light form-control-sm" placeholder="Your display name">
+            </div>
+            <div class="mb-2">
+                <label class="form-label fw-bold small text-muted">LOGIN *</label>
+                <input type="text" id="regLoginInput" class="form-control bg-light form-control-sm" placeholder="Username">
+            </div>
+            <div class="mb-2">
+                <label class="form-label fw-bold small text-muted">EMAIL *</label>
+                <input type="email" id="regEmailInput" class="form-control bg-light form-control-sm" placeholder="user@mail.kz">
+            </div>
+            <div class="mb-2">
+                <label class="form-label fw-bold small text-muted">IIN (optional)</label>
+                <input type="text" id="regIinInput" class="form-control bg-light form-control-sm" placeholder="12-digit IIN" maxlength="12">
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-bold small text-muted">PASSWORD *</label>
+                <input type="password" id="regPasswordInput" class="form-control bg-light form-control-sm" placeholder="Min 4 characters" onkeydown="if(event.key==='Enter') completeRegister()">
+            </div>
+            <button type="button" id="registerSubmitBtn" class="btn btn-almaty-primary w-100 py-2 fw-bold mb-2" onclick="completeRegister()">CREATE ACCOUNT</button>
+            <div class="text-center">
+                <a href="#" class="text-decoration-none small text-muted" onclick="switchAuthView('login')">Already have account? Log in</a>
+            </div>
+        </div>
+    </div>
+
+    <div id="settingsView" class="settings-fullscreen-view">
+        <div class="d-flex justify-content-between align-items-center p-3 border-bottom bg-white">
+            <h5 class="fw-bold m-0 text-almaty-blue" data-i18n="settings_title">PROFILE &amp; SETTINGS</h5>
+            <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+        </div>
+        <div class="p-3 bg-light flex-grow-1 overflow-auto">
+            <div class="bg-white rounded border shadow-sm p-3 mb-3 d-flex align-items-center">
+                <div class="rounded-circle overflow-hidden bg-secondary text-white d-flex align-items-center justify-content-center me-3 flex-shrink-0" style="width: 64px; height: 64px; font-size: 24px; font-weight: bold;">
+                    <img id="settingsAvatarImg" src="" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+                    <span id="settingsAvatarInitial">G</span>
+                </div>
+                <div class="flex-grow-1 overflow-hidden">
+                    <h6 id="settingsUserFullName" class="fw-bold m-0 text-truncate">Guest User</h6>
+                    <div id="settingsUserLoginEmail" class="small text-muted text-truncate">Not authorized</div>
+                    <span id="settingsUserStatsBadge" class="badge bg-light text-dark border mt-1">Reports: 0</span>
+                </div>
+            </div>
+
+            <div class="list-group list-group-flush gap-2 mb-3">
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-almaty-blue border shadow-sm d-flex justify-content-between align-items-center" onclick="openProfileEditor()">
+                    <span><i class="bi bi-person-badge me-2"></i><span data-i18n="edit_profile">Edit Profile (Name, Photo, Login)</span></span>
+                    <i class="bi bi-chevron-right"></i>
+                </button>
+
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-dark border shadow-sm d-flex justify-content-between align-items-center" onclick="toggleMyReportsSection()">
+                    <span><i class="bi bi-card-checklist me-2"></i><span data-i18n="my_reports">My Reports &amp; Moderation Status</span></span>
+                    <i id="myReportsChevron" class="bi bi-chevron-down"></i>
+                </button>
+                <div id="myReportsContainer" class="bg-white rounded border p-2 small" style="display: none;">
+                    <div class="text-muted text-center py-2">Loading reports...</div>
+                </div>
+
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-dark border shadow-sm d-flex justify-content-between align-items-center" onclick="cycleSosMethod()">
+                    <span><i class="bi bi-exclamation-diamond me-2 text-danger"></i><span data-i18n="sos_method">SOS Activation</span></span>
+                    <span id="sosMethodLabel" class="badge bg-light text-dark border">Instant Tap</span>
+                </button>
+
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-dark border shadow-sm d-flex justify-content-between align-items-center" onclick="cycleAlertRadius()">
+                    <span><i class="bi bi-broadcast me-2 text-primary"></i><span data-i18n="alert_radius">Alert Radius</span></span>
+                    <span id="alertRadiusLabel" class="badge bg-light text-dark border">1000m</span>
+                </button>
+
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-dark border shadow-sm d-flex justify-content-between align-items-center" onclick="toggleBackgroundLocation()">
+                    <span><i class="bi bi-geo-alt me-2 text-success"></i><span data-i18n="bg_location">Background Location</span></span>
+                    <span id="bgLocationLabel" class="badge bg-success">ON</span>
+                </button>
+
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-dark border shadow-sm d-flex justify-content-between align-items-center" onclick="toggleLanguage()">
+                    <span><i class="bi bi-translate me-2 text-almaty-blue"></i><span data-i18n="language">Language</span></span>
+                    <span id="languageLabel" class="badge bg-primary">EN</span>
+                </button>
+
+                <button class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-almaty-blue border shadow-sm d-flex justify-content-between align-items-center" onclick="toggleResearchEthicsSection()">
+                    <span><i class="bi bi-shield-check me-2"></i><span data-i18n="privacy_ethics">Data Privacy &amp; Research Ethics</span></span>
+                    <i id="researchEthicsChevron" class="bi bi-chevron-down"></i>
+                </button>
+                <div id="researchEthicsContainer" class="bg-white rounded border p-3 small" style="display: none;">
+                    <div class="mb-2">
+                        <div class="fw-bold text-dark">Respect for Persons (Consent &amp; Location)</div>
+                        <div class="text-muted">Location access is used transiently for proximity alerts and safe routing; you can toggle background location or alert radius at any time without losing map and route access.</div>
+                    </div>
+                    <div class="mb-2">
+                        <div class="fw-bold text-dark">Beneficence (Anti-Stigmatization &amp; Decay)</div>
+                        <div class="text-muted">Time-decay weighting prevents outdated spikes from permanently labeling neighborhoods as high-risk.</div>
+                    </div>
+                    <div>
+                        <div class="fw-bold text-dark">Justice (Balanced Spatial Coverage)</div>
+                        <div class="text-muted">Incident and hotspot evaluation covers both central and outer urban areas without relying on coarse grid cells alone.</div>
+                    </div>
+                </div>
+
+                <button id="authActionBtn" class="list-group-item list-group-item-action py-3 rounded bg-white fw-bold text-danger border shadow-sm" onclick="handleLogoutOrLogin()">
+                    <i class="bi bi-box-arrow-right me-2"></i>Log Out
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="profileEditView" class="settings-fullscreen-view" style="z-index: 2050;">
+        <div class="d-flex justify-content-between align-items-center p-3 border-bottom bg-white">
+            <h5 class="fw-bold m-0 text-almaty-blue">EDIT PROFILE</h5>
+            <button type="button" class="btn-close" onclick="closeProfileEditor()"></button>
+        </div>
+        <div class="p-3 bg-light flex-grow-1 overflow-auto">
+            <div id="profileEditAlert" class="alert py-2 small" style="display: none;"></div>
+
+            <div class="text-center mb-3">
+                <div class="mx-auto rounded-circle overflow-hidden bg-secondary text-white d-flex align-items-center justify-content-center shadow" style="width: 92px; height: 92px; font-size: 32px; font-weight: bold;">
+                    <img id="editAvatarPreviewImg" src="" alt="Preview" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+                    <span id="editAvatarInitial">U</span>
+                </div>
+                <label for="profileAvatarInput" class="btn btn-sm btn-outline-primary mt-2 fw-bold">
+                    <i class="bi bi-camera-fill me-1"></i>Change Photo
+                </label>
+                <input type="file" id="profileAvatarInput" accept="image/*" class="d-none" onchange="previewProfileAvatar(this)">
+            </div>
+
+            <div class="bg-white p-3 rounded border shadow-sm">
+                <div class="mb-2">
+                    <label class="form-label small fw-bold text-muted">FULL NAME</label>
+                    <input type="text" id="editFullNameInput" class="form-control" placeholder="Display name">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold text-muted">LOGIN</label>
+                    <input type="text" id="editLoginInput" class="form-control" placeholder="Username">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold text-muted">EMAIL</label>
+                    <input type="email" id="editEmailInput" class="form-control" placeholder="Email">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold text-muted">IIN</label>
+                    <input type="text" id="editIinInput" class="form-control" maxlength="12" placeholder="12-digit IIN">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">NEW PASSWORD (leave empty to keep current)</label>
+                    <input type="password" id="editNewPasswordInput" class="form-control" placeholder="••••••">
+                </div>
+                <button type="button" id="saveProfileBtn" class="btn btn-almaty-primary w-100 py-2 fw-bold" onclick="saveProfileChanges()">
+                    SAVE CHANGES
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SOS & Routing Views -->
+    <div id="sosConfirmView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="fw-bold m-0 text-danger">EMERGENCY SOS</h5>
+            <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+        </div>
+        <div class="mb-3">
+            <div class="mb-2">
+                <label class="small text-muted fw-bold">LOCATION:</label>
+                <input type="text" id="sosLocationInput" class="form-control bg-light fw-bold text-dark" value="Almaty (GPS detected)">
+            </div>
+            <div class="mb-3">
+                <label class="small text-muted fw-bold">FULL NAME:</label>
+                <input type="text" id="sosFullNameInput" class="form-control bg-light" value="Citizen">
+            </div>
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <button type="button" id="sosOtherBtn" class="btn btn-outline-secondary w-100 fw-bold" onclick="setSosTarget('other')">FOR OTHER/S</button>
+                </div>
+                <div class="col-6">
+                    <button type="button" id="sosSelfBtn" class="btn btn-danger w-100 fw-bold active" onclick="setSosTarget('self')">FOR yourself</button>
+                </div>
+            </div>
+        </div>
+        <button type="button" class="btn btn-danger w-100 py-3 fw-bold shadow" onclick="executeSosCall()">
+            CALL EMERGENCY SERVICES
+        </button>
+    </div>
+
+    <div id="routingView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="fw-bold m-0 text-almaty-blue">
+                <i class="bi bi-compass-fill me-2 text-almaty-gold"></i><span data-i18n="routing_title">Route Planning</span>
+            </h5>
+            <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+        </div>
+
+        <datalist id="almatyPlacesList">
+            <option value="IITU, Manas St 34/1">
+            <option value="Mega Alma-Ata, Rozybakiev St">
+            <option value="Arbat, Zhibek Zholy">
+            <option value="Dostyk Plaza">
+            <option value="Esentai Mall">
+            <option value="Sayran Bus Station">
+            <option value="Almaty 2 Railway Station">
+            <option value="Almaty 1 Railway Station">
+        </datalist>
+
+        <div class="mb-2">
+            <div class="input-group mb-2 shadow-sm">
+                <span class="input-group-text bg-white border-end-0"><i class="bi bi-geo-alt-fill text-danger"></i></span>
+                <input type="text" id="routeFromInput" list="almatyPlacesList" class="form-control border-start-0" placeholder="FROM (Empty = Current GPS)">
+            </div>
+            <div class="input-group shadow-sm">
+                <span class="input-group-text bg-white border-end-0"><i class="bi bi-flag-fill text-primary"></i></span>
+                <input type="text" id="routeToInput" list="almatyPlacesList" class="form-control border-start-0" placeholder="TO (e.g. Arbat, Dostyk Plaza, Abay 50)">
+                <button type="button" class="btn btn-outline-secondary" title="Pick destination on map" onclick="startMapPick('routeTo')">
+                    <i class="bi bi-crosshair"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+            <div class="col-6">
+                <div class="route-type-card p-2 text-center" id="cardSafe" onclick="setRouteType('safe')">
+                    <small class="text-muted d-block">Avoids Incidents</small>
+                    <span class="fw-bold" style="color: var(--almaty-blue);">Safe route</span>
+                </div>
+            </div>
+            <div class="col-6">
+                <div class="route-type-card p-2 text-center selected" id="cardFast" onclick="setRouteType('fast')">
+                    <small class="text-muted d-block">Shortest Time</small>
+                    <span class="fw-bold text-dark">Fast route</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="riskAlphaControlBox" class="mb-2 p-2 bg-light rounded border" style="display: none;">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="routeAlphaRange" class="small fw-bold text-almaty-blue m-0">
+                    Risk aversion (α): <span id="routeAlphaValueLabel" class="text-danger">1.0</span>
+                </label>
+                <span id="routeAlphaPresetHint" class="badge bg-white text-dark border">Balanced</span>
+            </div>
+            <input type="range" class="form-range" id="routeAlphaRange" min="0.2" max="1.5" step="0.1" value="1.0" oninput="onRouteAlphaChange(this.value)">
+            <div class="d-flex justify-content-between text-muted" style="font-size: 11px;">
+                <span>0.2 (Light)</span>
+                <span>0.8 (Moderate)</span>
+                <span>1.5 (Max Safety)</span>
+            </div>
+        </div>
+
+        <div class="row g-2 mb-2 text-center">
+            <div class="col-3">
+                <button type="button" class="btn transport-btn w-100 py-2 active" onclick="setTransport('car', this)">
+                    <i class="bi bi-car-front-fill d-block fs-5"></i>car
+                </button>
+            </div>
+            <div class="col-3">
+                <button type="button" class="btn transport-btn w-100 py-2" onclick="setTransport('bus', this)">
+                    <i class="bi bi-bus-front-fill d-block fs-5"></i>bus
+                </button>
+            </div>
+            <div class="col-3">
+                <button type="button" class="btn transport-btn w-100 py-2" onclick="setTransport('bike', this)">
+                    <i class="bi bi-bicycle d-block fs-5"></i>bike
+                </button>
+            </div>
+            <div class="col-3">
+                <button type="button" class="btn transport-btn w-100 py-2" onclick="setTransport('pedestrian', this)">
+                    <i class="bi bi-person d-block fs-5"></i>pedestrian
+                </button>
+            </div>
+        </div>
+
+        <div id="routeSummaryBox" class="alert alert-light border py-2 px-3 mb-2 small" style="display: none;"></div>
+        <div id="routeSummaryBox" class="alert alert-light border py-2 px-3 mb-2 small" style="display: none;"></div>
+        <div id="busRouteStepsBox" class="mb-2" style="display: none;"></div>
+
+        <div class="mb-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary w-100 d-flex justify-content-between align-items-center" onclick="toggleRoutingModelInfo()">
+                <span><i class="bi bi-cpu me-1"></i>How Risk &amp; Hotspots Are Calculated</span>
+                <i id="routingModelInfoChevron" class="bi bi-chevron-down"></i>
+            </button>
+            <div id="routingModelInfoBox" class="mt-2 p-2 bg-light rounded border small text-muted" style="display: none;">
+                <div class="fw-bold text-almaty-blue mb-1">Risk-Weighted Edge Cost</div>
+                <div class="mb-1">Each street segment weight scales physical length by localized risk and risk aversion (&alpha;):</div>
+                <div class="p-1 bg-white rounded border text-center fw-bold text-dark mb-2">
+                    W<sub>e</sub> = L<sub>e</sub> &times; (1 + &alpha; &middot; R<sub>e</sub>)
+                </div>
+                <div class="mb-1">
+                    <strong>Time-Decay &amp; Time of Day:</strong> Recent incidents carry higher weight and gradually decay over time, with evening/night multipliers applied.
+                </div>
+                <div>
+                    <strong>Hotspots (GraphVenn-inspired):</strong> Candidate centers use fixed-radius coverage and greedy ranking without arbitrary grid cell splits, reducing grid boundary misses vs. KDE.
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="button" id="buildRouteBtn" class="btn btn-almaty-primary flex-grow-1 py-2 fw-bold shadow-sm" onclick="calculateRoute()">
+                BUILD ROUTE
+            </button>
+            <button type="button" id="clearRouteBtn" class="btn btn-outline-secondary py-2 px-3 fw-bold" style="display: none;" onclick="clearRouteFromMap()">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Reports, Districts & Emergency Dispatch Views -->
+    <div id="reportsHubView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="fw-bold m-0 text-almaty-blue" data-i18n="make_report_title">MAKE A REPORT</h5>
+            <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+        </div>
+
+        <input type="file" id="quickCameraInput" accept="image/*" capture="environment" class="d-none" onchange="handleQuickCameraCapture(this)">
+
+        <div class="report-camera-box mb-3 text-center" onclick="triggerQuickCamera()">
+            <div class="camera-preview-placeholder px-3">
+                <i class="bi bi-camera-fill display-3 text-white"></i>
+                <div class="text-white fw-bold mt-2">OPEN CAMERA & REPORT</div>
+                <small class="text-white-50 d-block">Take a photo at the scene to attach immediately</small>
+            </div>
+            <div class="camera-btn-overlay">
+                <i class="bi bi-camera fs-5"></i>
+            </div>
+        </div>
+
+        <button type="button" class="btn btn-almaty-primary w-100 py-3 fw-bold shadow-sm mb-4" onclick="openReportForm()">
+            <i class="bi bi-image me-2"></i>CREATE REPORT / UPLOAD FROM GALLERY
+        </button>
+
+        <div class="reports-stats-divider pt-3 mt-4 border-top">
+            <button type="button" id="toggleDistrictStatsBtn" class="btn btn-outline-secondary w-100 py-2 fw-bold d-flex justify-content-between align-items-center" onclick="toggleHubDistrictStats()">
+                <span><i class="bi bi-bar-chart-line me-2"></i>DISTRICT SAFETY STATISTICS</span>
+                <i id="toggleDistrictStatsChevron" class="bi bi-chevron-down"></i>
+            </button>
+
+            <div id="hubDistrictStatsDrawer" class="mt-3" style="display: none;">
+                <div class="district-selection-grid">
+                    <button class="btn district-card" onclick="openFullDistrictStats('Almaly')">Almaly</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Zhetysu')">Zhetysu</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Medeu')">Medeu</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Turksib')">Turksib</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Bostandyk')">Bostandyk</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Auezov')">Auezov</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Alatau')">Alatau</button>
+                    <button class="btn district-card" onclick="openFullDistrictStats('Nauryzbay')">Nauryzbay</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="emergencyView" class="emergency-fullscreen-view">
+        <div class="d-flex justify-content-between align-items-center p-3 border-bottom bg-white">
+            <h5 class="fw-bold m-0 text-almaty-blue">
+                <i class="bi bi-shield-exclamation me-2 text-almaty-gold"></i><span data-i18n="emergency_title">EMERGENCY DISPATCH</span>
+            </h5>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="resetEmergencyFilter()">Reset</button>
+                <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+            </div>
+        </div>
+
+        <div class="p-3 bg-light flex-grow-1 overflow-auto">
+            <div class="input-group mb-3 shadow-sm">
+                <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                <input type="text" id="emergencySearch" class="form-control border-start-0" placeholder="Search incident, article or code..." oninput="renderFilteredEmergencyTable()">
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button type="button" class="btn btn-dark flex-fill fw-bold service-filter-btn active" data-service="" onclick="selectEmergencyService('', this)">ALL</button>
+                <button type="button" class="btn btn-outline-danger flex-fill fw-bold service-filter-btn" data-service="101" onclick="selectEmergencyService('101', this)">101 Fire</button>
+                <button type="button" class="btn btn-outline-primary flex-fill fw-bold service-filter-btn" data-service="102" onclick="selectEmergencyService('102', this)">102 Police</button>
+                <button type="button" class="btn btn-outline-warning text-dark flex-fill fw-bold service-filter-btn" data-service="103" onclick="selectEmergencyService('103', this)">103 Med</button>
+                <button type="button" class="btn btn-outline-info text-dark flex-fill fw-bold service-filter-btn" data-service="104" onclick="selectEmergencyService('104', this)">104 Gas</button>
+                <button type="button" class="btn btn-outline-secondary flex-fill fw-bold service-filter-btn" data-service="112" onclick="selectEmergencyService('112', this)">112 SOS</button>
+            </div>
+
+            <div class="bg-white rounded border shadow-sm">
+                <table class="table table-hover align-middle mb-0 emergency-table">
+                    <thead class="table-light small text-muted">
+                        <tr>
+                            <th>INCIDENT / ARTICLE</th>
+                            <th class="text-end">SERVICES</th>
+                        </tr>
+                    </thead>
+                    <tbody id="emergencyTableBody">
+                        <tr><td colspan="2" class="text-center text-muted py-3">Loading articles...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="groupCreatorDrawer" class="group-creator-drawer shadow-lg" style="display: none;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="fw-bold text-almaty-blue">
+                    <i class="bi bi-folder-plus me-1"></i>NEW ARTICLE PRESET
+                </span>
+                <button type="button" class="btn-close" onclick="closeGroupCreator()"></button>
+            </div>
+
+            <div class="row g-2 mb-2">
+                <div class="col-7">
+                    <input type="text" id="newGroupNameInput" class="form-control" placeholder="Preset name (e.g. Night Patrol)...">
+                </div>
+                <div class="col-5">
+                    <select id="newGroupColorSelect" class="form-select">
+                        <option value="#1A365D">Navy (Default)</option>
+                        <option value="#0088cc">Almaty Blue</option>
+                        <option value="#E53E3E">Alert Red</option>
+                        <option value="#38A169">Safe Green</option>
+                    </select>
+                </div>
+            </div>
+
+            <input type="text" id="groupArticleFilterInput" class="form-control mb-2" placeholder="Search by incident name or article..." oninput="renderGroupCreatorList()">
+
+            <div id="groupCreatorArticlesList" class="group-creator-list mb-3"></div>
+
+            <div class="d-flex justify-content-between align-items-center">
+                <small id="groupSelectedCountLabel" class="text-muted fw-bold">Selected: 0</small>
+                <button type="button" class="btn btn-almaty-primary fw-bold px-4" onclick="saveCustomArticleGroup()">
+                    SAVE PRESET
+                </button>
+            </div>
+        </div>
+
+        <div class="emergency-groups-bar d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-almaty-primary fw-bold px-3 flex-shrink-0" style="border-radius: 10px;" onclick="toggleGroupCreator()" title="Create new preset">
+                <i class="bi bi-plus-lg me-1"></i>Group
+            </button>
+            <div id="customGroupsChipsContainer" class="d-flex align-items-center gap-2 flex-nowrap overflow-auto flex-grow-1"></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary fw-bold px-3 flex-shrink-0" style="border-radius: 10px;" onclick="openPresetsSheet()" title="View all presets in one list">
+                <i class="bi bi-list-ul me-1"></i>Presets
+            </button>
+        </div>
+
+        <div id="presetsListSheet" class="presets-sheet-overlay">
+            <div class="d-flex justify-content-between align-items-center p-3 border-bottom bg-white">
+                <h5 class="fw-bold m-0 text-almaty-blue">
+                    <i class="bi bi-collection me-2 text-almaty-gold"></i>ALL PRESETS
+                </h5>
+                <button type="button" class="btn-close" onclick="closePresetsSheet()"></button>
+            </div>
+
+            <div id="presetsSheetBody" class="p-3 flex-grow-1 overflow-auto"></div>
+
+            <div class="p-3 bg-white border-top">
+                <button type="button" class="btn btn-almaty-primary w-100 py-2 fw-bold shadow-sm" onclick="closePresetsSheet(); toggleGroupCreator();">
+                    <i class="bi bi-plus-lg me-1"></i>+ Add list
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="districtMiniView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 id="miniDistrictTitle" class="fw-bold m-0 text-almaty-blue">Bostandyk</h5>
+            <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+        </div>
+        <div class="mb-3">
+            <h3 id="miniDistrictScore" class="fw-bold text-danger m-0">80/100</h3>
+            <div class="progress my-2" style="height: 12px;">
+                <div id="miniDistrictBar" class="progress-bar bg-danger" style="width: 80%"></div>
+            </div>
+            <small id="miniDistrictSummary" class="text-muted">High crime activity recorded in this sector recently.</small>
+        </div>
+        <button type="button" class="btn btn-almaty-primary w-100 py-2 fw-bold shadow-sm" onclick="openFullDistrictStats()">
+            CHECK RECENT REPORTS
+        </button>
+    </div>
+
+    <div id="districtStatsView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 id="districtTitle" class="fw-bold m-0 text-almaty-blue">DISTRICT: BOSTANDYK</h5>
+            <button type="button" class="btn-close" onclick="openReportsHub()"></button>
+        </div>
+
+        <div class="btn-group w-100 mb-3" role="group">
+            <button type="button" id="btnModeStats" class="btn btn-sm btn-primary active fw-bold" onclick="setDistrictMode('stats')">
+                Statistics & Risk
+            </button>
+            <button type="button" id="btnModeList" class="btn btn-sm btn-outline-primary fw-bold" onclick="setDistrictMode('list')">
+                Incidents Feed
+            </button>
+        </div>
+
+        <div id="modeStatsContent" class="stats-scroll-area">
+            <div class="row g-2 mb-3">
+                <div class="col-4">
+                    <div class="district-kpi-box">
+                        <div class="small text-muted">Risk Score</div>
+                        <div id="districtRiskScoreBadge" class="fw-bold fs-6 text-almaty-blue">--/100</div>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="district-kpi-box">
+                        <div class="small text-muted">Crime Index</div>
+                        <div id="districtCrimeIndexLabel" class="fw-bold fs-6 text-dark">--</div>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="district-kpi-box">
+                        <div class="small text-muted">Incidents</div>
+                        <div id="districtIncidentsCountLabel" class="fw-bold fs-6 text-danger">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="progress mb-3" style="height: 10px; border-radius: 999px;">
+                <div id="districtRiskBar" class="progress-bar bg-danger" role="progressbar" style="width: 50%;"></div>
+            </div>
+
+            <p id="districtSummaryLabel" class="small text-secondary mb-3"></p>
+
+            <div class="mb-3">
+                <div class="small fw-bold text-almaty-blue mb-1">District Indicators</div>
+                <div id="districtMetricsContainer" class="district-metrics-box"></div>
+            </div>
+
+            <div class="mb-2">
+                <div class="small fw-bold text-almaty-blue mb-1">Top Incidents in District</div>
+                <div id="districtTopIncidentsPreview" class="list-group list-group-flush small"></div>
+            </div>
+        </div>
+
+        <div id="modeListContent" class="stats-scroll-area" style="display: none;">
+            <div class="input-group input-group-sm mb-2 shadow-sm">
+                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                <input type="text" id="districtSearchInput" class="form-control" placeholder="Search district incidents..." oninput="filterDistrictIncidents()">
+            </div>
+
+            <div class="d-flex flex-wrap gap-1 mb-2">
+                <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 fw-bold" onclick="filterDistrictByService('')">All</button>
+                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="filterDistrictByService('102')">102</button>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" onclick="filterDistrictByService('101')">101</button>
+                <button type="button" class="btn btn-sm btn-outline-warning text-dark py-0 px-2 fw-bold" onclick="filterDistrictByService('103')">103</button>
+                <button type="button" class="btn btn-sm btn-outline-info text-dark py-0 px-2 fw-bold" onclick="filterDistrictByService('104')">104</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 fw-bold" onclick="filterDistrictByService('112')">112</button>
+            </div>
+
+            <div id="districtIncidentsList" class="list-group list-group-flush small"></div>
+        </div>
+    </div>
+
+    <div id="reportFormView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="fw-bold m-0 text-almaty-blue">NEW INCIDENT REPORT</h5>
+            <button type="button" class="btn-close" onclick="openReportsHub()"></button>
+        </div>
+
+        <div class="mb-2">
+            <label class="small fw-bold text-muted">CATEGORY / TITLE</label>
+            <input type="text" id="reportTitleInput" class="form-control form-control-sm" placeholder="e.g. Theft, Suspicious activity, Street fight...">
+        </div>
+
+        <div class="row g-2 mb-2">
+            <div class="col-6">
+                <label class="small fw-bold text-muted">SERVICE</label>
+                <select id="reportServiceSelect" class="form-select form-select-sm">
+                    <option value="102" selected>102 — Police</option>
+                    <option value="101">101 — Fire / Rescue</option>
+                    <option value="103">103 — Ambulance</option>
+                </select>
+            </div>
+            <div class="col-6">
+                <label class="small fw-bold text-muted">DISTRICT</label>
+                <select id="reportDistrictSelect" class="form-select form-select-sm">
+                    <option value="">Auto by coordinates</option>
+                    <option value="Almaly">Almaly</option>
+                    <option value="Bostandyk">Bostandyk</option>
+                    <option value="Auezov">Auezov</option>
+                    <option value="Medeu">Medeu</option>
+                    <option value="Zhetysu">Zhetysu</option>
+                    <option value="Turksib">Turksib</option>
+                    <option value="Alatau">Alatau</option>
+                    <option value="Nauryzbay">Nauryzbay</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="mb-2">
+            <label class="small fw-bold text-muted">LOCATION ON MAP</label>
+            <div class="input-group input-group-sm">
+                <input type="text" id="reportCoordsDisplay" class="form-control bg-light" readonly value="43.23895, 76.88971">
+                <button type="button" class="btn btn-outline-primary fw-bold" onclick="startMapPick('report')">
+                    <i class="bi bi-pin-map-fill me-1"></i>Pick on map
+                </button>
+            </div>
+        </div>
+
+        <div class="mb-2">
+            <label class="small fw-bold text-muted">DESCRIPTION</label>
+            <textarea id="reportDescriptionInput" class="form-control form-control-sm" rows="2" placeholder="What happened? Street, landmarks, details..."></textarea>
+        </div>
+
+        <div class="mb-2 text-center">
+            <label for="reportMediaInput" class="btn btn-sm btn-outline-secondary w-100">
+                <i class="bi bi-camera-fill me-1"></i>Attach Photo or Video
+            </label>
+            <input type="file" id="reportMediaInput" accept="image/*,video/*" class="d-none" onchange="previewReportMedia(this)">
+            <div id="reportMediaPreviewBox" class="mt-2" style="display: none;">
+                <img id="reportPreviewImg" class="img-fluid rounded shadow-sm" style="max-height: 110px; object-fit: cover;" alt="Preview">
+                <div id="reportPreviewFileName" class="small text-muted mt-1"></div>
+            </div>
+        </div>
+
+        <button type="button" id="submitReportBtn" class="btn btn-almaty-primary w-100 py-2 fw-bold shadow-sm" onclick="submitReport()">
+            PUBLISH REPORT
+        </button>
+    </div>
+
+    <div id="reportDetailView" class="app-bottom-sheet">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 id="reportDetailTitle" class="fw-bold m-0 text-almaty-blue">INCIDENT REPORT</h5>
+            <button type="button" class="btn-close" onclick="switchTab('map')"></button>
+        </div>
+        <div class="d-flex align-items-center mb-2">
+            <div class="bg-secondary text-white rounded-circle overflow-hidden d-flex align-items-center justify-content-center me-3 shadow-sm flex-shrink-0" style="width: 44px; height: 44px; font-weight: bold; font-size: 18px;">
+                <img id="reportAuthorAvatarImg" src="" alt="Author" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+                <span id="reportAuthorAvatar">C</span>
+            </div>
+            <div>
+                <h6 id="reportAuthorName" class="m-0 fw-bold">Citizen</h6>
+                <small id="reportAuthorCount" class="text-muted">REPORTS: 1</small>
+            </div>
+            <span id="reportDetailServiceBadge" class="badge bg-primary ms-auto fs-6">102</span>
+        </div>
+        <div class="mb-2">
+            <textarea id="reportDetailText" class="form-control bg-light text-dark small" rows="3" readonly></textarea>
+        </div>
+        <div id="reportDetailMediaWrap" class="mb-2 text-center">
+            <img id="reportDetailImg" class="img-fluid rounded shadow-sm" style="max-height: 140px; object-fit: cover;" alt="Evidence">
+            <video id="reportDetailVideo" controls class="img-fluid rounded shadow-sm" style="max-height: 140px; display: none;"></video>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span id="reportDetailDate" class="badge bg-secondary px-2 py-1">DATE</span>
+            <span id="reportDetailViews" class="text-muted small">Views: 0</span>
+        </div>
+        <div class="d-flex justify-content-end align-items-center gap-3 mt-1">
+            <span id="reportUpvotesLabel" class="fw-bold text-success small">0</span>
+            <i class="bi bi-caret-up-fill text-success fs-1" style="cursor: pointer;" onclick="voteReport('up')"></i>
+            <i class="bi bi-caret-down-fill text-danger fs-1" style="cursor: pointer;" onclick="voteReport('down')"></i>
+            <span id="reportDownvotesLabel" class="fw-bold text-danger small">0</span>
+        </div>
+    </div>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="custom-navbar">
+        <a href="#" class="nav-item-custom active" id="navMap" onclick="switchTab('map')">
+            <i class="bi bi-map-fill"></i>
+            <span data-i18n="nav_map">Crime Map</span>
+        </a>
+        <a href="#" class="nav-item-custom" id="navRou" onclick="switchTab('rou')">
+            <i class="bi bi-compass"></i>
+            <span data-i18n="nav_routing">Routing</span>
+        </a>
+
+        <div style="width: 70px;"></div>
+
+        <a href="#" class="nav-item-custom" id="navRep" onclick="switchTab('rep')">
+            <i class="bi bi-file-earmark-text"></i>
+            <span data-i18n="nav_reports">Reports</span>
+        </a>
+        <a href="#" class="nav-item-custom" id="navEme" onclick="switchTab('eme')">
+            <i class="bi bi-shield-exclamation"></i>
+            <span data-i18n="nav_emergency">Emergency</span>
+        </a>
+
+        <div class="sos-btn-container">
+            <div id="sosTriggerBtn" class="sos-btn"
+                 onpointerdown="startSosPress()"
+                 onpointerup="cancelSosPress()"
+                 onpointerleave="cancelSosPress()"
+                 onpointercancel="cancelSosPress()">
+                <i class="bi bi-exclamation-triangle-fill"></i>
+                <span id="sosBtnText">SOS</span>
+            </div>
+        </div>
+    </nav>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
